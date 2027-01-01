@@ -12,7 +12,7 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
 
   // A long-lived authenticated stream wakes the shop agent only when a queued job appears.
   router.get('/events', async (request, response) => {
-    const tokenMatch = /^Bearer\\s+(.+)$/i.exec(request.get('authorization') || '');
+    const tokenMatch = /^Bearer\s+(.+)$/i.exec(request.get('authorization') || '');
     if (!tokenMatch) return response.status(401).json({ error: 'Invalid print-agent token' });
 
     const db = suppliedDb || getDb();
@@ -39,7 +39,7 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
       'X-Accel-Buffering': 'no',
     });
     response.flushHeaders?.();
-    response.write(': Print Wallah agent stream connected\\n\\n');
+    response.write(': Print Wallah agent stream connected\n\n');
 
     let closed = false;
     let unsubscribe = () => {};
@@ -59,12 +59,12 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
       unsubscribe();
     };
     const keepAlive = setInterval(() => {
-      if (!closed) response.write(': keep-alive\\n\\n');
+      if (!closed) response.write(': keep-alive\n\n');
     }, 20000);
     const heartbeat = setInterval(() => {
       if (!closed) touchShop().catch((error) => {
         console.error('Print-agent stream heartbeat failed:', error.message);
-        response.write('event: stream-error\\ndata: {}\\n\\n');
+        response.write('event: stream-error\ndata: {}\n\n');
         response.end();
       });
     }, 45000);
@@ -78,12 +78,12 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
       unsubscribe = queuedJobs.onSnapshot((snapshot) => {
         for (const change of snapshot.docChanges()) {
           if (change.type !== 'added' || closed) continue;
-          response.write(`event: job\\ndata: ${JSON.stringify({ jobId: change.doc.id })}\\n\\n`);
+          response.write(`event: job\ndata: ${JSON.stringify({ jobId: change.doc.id })}\n\n`);
         }
       }, (error) => {
         console.error('Print-agent Firestore listener failed:', error.message);
         if (!closed) {
-          response.write('event: stream-error\\ndata: {}\\n\\n');
+          response.write('event: stream-error\ndata: {}\n\n');
           response.end();
         }
       });
@@ -98,7 +98,7 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(request.params.jobId)) {
       return response.status(400).json({ error: 'Invalid print job id' });
     }
-    const tokenMatch = /^Bearer\\s+(.+)$/i.exec(request.get('authorization') || '');
+    const tokenMatch = /^Bearer\s+(.+)$/i.exec(request.get('authorization') || '');
     if (!tokenMatch) return response.status(401).json({ error: 'Invalid print-agent token' });
     try {
       const db = suppliedDb || getDb();
