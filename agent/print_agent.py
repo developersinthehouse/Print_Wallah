@@ -54,7 +54,6 @@ def read_config():
     config["print_command"] = command
     config["allow_glossy"] = allow_glossy
     config["server_url"] = config["server_url"].rstrip("/")
-    config["poll_seconds"] = max(3, min(120, int(config.get("poll_seconds", 8))))
     return config
 
 
@@ -274,38 +273,72 @@ def report(config, job_id, status, error=None):
     request(config, f"/api/agent/{urllib.parse.quote(config['shop_id'])}/jobs/{urllib.parse.quote(job_id)}/result", "POST", body)
 
 
+def wait_for_job_signal(config, base):
+    """Block on the server's SSE stream until Firestore reports a newly queued job."""
+    url = config["server_url"] + base + "/events"
+    headers = {
+        "Authorization": "Bearer " + config["agent_token"],
+        "Accept": "text/event-stream",
+        "Cache-Control": "no-cache",
+        "User-Agent": "PrintWallahPrintAgent/1.0",
+    }
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=75) as response:
+            for raw_line in response:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if line == "event: job":
+                    return True
+                if line == "event: stream-error":
+                    raise RuntimeError("Server event stream reported an error")
+        return False
+    except urllib.error.HTTPError as error:
+        detail = error.read(300).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Event stream returned HTTP {error.code}: {detail}") from error
+
+
 def run():
     handler = logging.handlers.RotatingFileHandler(LOG_PATH, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler, logging.StreamHandler(sys.stdout)], format="%(asctime)s %(levelname)s %(message)s")
     config = read_config()
     init_state()
-    logger.info("Print Wallah agent started for shop %s", config["shop_id"])
+    logger.info("Print Wallah event-driven agent started for shop %s", config["shop_id"])
     base = f"/api/agent/{urllib.parse.quote(config['shop_id'])}"
+
+    # One initial heartbeat registers the agent. The authenticated SSE connection
+    # refreshes online status while idle; job lease heartbeats remain active while printing.
+    request(config, base + "/heartbeat", "POST", {"agentName": config.get("agent_name", "Shop print agent")})
+
     while True:
         try:
-            request(config, base + "/heartbeat", "POST", {"agentName": config.get("agent_name", "Shop print agent")})
-            result = request(config, base + "/jobs")
-            logger.info("Raw /jobs response: %s", json.dumps(result, default=str)[:1500])
-            job = result.get("job")
-            if job and isinstance(job, dict):
-                logger.info("Job keys received: %s", list(job.keys()))
-                # Try expected + common alternatives
+            logger.info("Waiting for a queued print job event")
+            signalled = wait_for_job_signal(config, base)
+            if not signalled:
+                logger.warning("Print-agent event stream closed; reconnecting")
+                time.sleep(3)
+                continue
+
+            # Drain the queue after one wake-up. Reconnecting after every job would
+            # repeat the Firestore listener's initial snapshot and add avoidable reads.
+            while True:
+                result = request(config, base + "/jobs")
+                job = result.get("job")
+                if not job or not isinstance(job, dict):
+                    logger.info("Queue drained; waiting for the next job event")
+                    break
+
                 job_id = job.get("job_id") or job.get("jobId") or job.get("id")
                 if not job_id:
-                    logger.error("No job ID found in job object. Skipping this cycle.")
-                    time.sleep(config["poll_seconds"])
-                    continue
-                job["job_id"] = job_id  # normalize for rest of the code
+                    logger.error("No job ID found in job object. Stopping this drain due to malformed response.")
+                    break
+                job["job_id"] = job_id
                 print_job(config, job)
-            else:
-                time.sleep(config["poll_seconds"])
         except KeyboardInterrupt:
             logger.info("Agent stopped by operator")
             return
         except Exception as error:
             logger.error("Connection or job error: %s", error)
-            time.sleep(config["poll_seconds"])
-
+            time.sleep(5)
 
 if __name__ == "__main__":
     try:

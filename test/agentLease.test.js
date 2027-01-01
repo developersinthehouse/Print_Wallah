@@ -14,10 +14,10 @@ let baseUrl;
 
 function fakeDb() {
   const collections = {
-    shops: new Map([[SHOP_ID, { public_id: SHOP_PUBLIC_ID, agent_token_hash: crypto.createHash('sha256').update(TOKEN).digest('hex') }]]),
+    shops: new Map([[SHOP_ID, { public_id: SHOP_PUBLIC_ID, agent_token_hash: crypto.createHash('sha256').update(TOKEN).digest('hex'), access_end: '2099-01-01T00:00:00.000Z' }]]),
     print_jobs: new Map([[JOB_ID, { shop_id: SHOP_ID, claimed_by: 'print-agent', status: 'claimed' }]]),
   };
-  const refFor = (collection, id) => ({ id, async get() {
+  const refFor = (collection, id) => ({ id, async update(patch) { Object.assign(collections[collection].get(id), patch); }, async get() {
     const data = collections[collection].get(id);
     return { id, exists: Boolean(data), data: () => data };
   } });
@@ -31,6 +31,12 @@ function fakeDb() {
           const query = {
             where(nextField, nextOperator, nextValue) { filters.push([nextField, nextOperator, nextValue]); return query; },
             limit() { return query; },
+            onSnapshot(callback) {
+              const docs = [...map.entries()].filter(([, data]) => filters.every(([key, , expected]) => data[key] === expected))
+                .map(([id, data]) => ({ id, data: () => data }));
+              callback({ docChanges: () => docs.map((doc) => ({ type: 'added', doc })) });
+              return () => {};
+            },
             async get() {
               const docs = [...map.entries()].filter(([, data]) => filters.every(([key, , expected]) => data[key] === expected))
                 .map(([id, data]) => ({ id, ref: refFor(name, id), data: () => data }));
@@ -52,6 +58,7 @@ function fakeDb() {
       });
     },
     expireLease() { collections.print_jobs.get(JOB_ID).status = 'completed'; },
+    queueJob() { collections.print_jobs.get(JOB_ID).status = 'queued'; },
   };
 }
 const db = fakeDb();
@@ -100,4 +107,32 @@ test('agent token renews only an active lease belonging to its shop', async () =
   });
   assert.equal(expired.status, 409);
   assert.deepEqual(await expired.json(), { error: 'Job lease is no longer active' });
+});
+
+
+test('authenticated event stream wakes the agent for queued jobs', async () => {
+  db.queueJob();
+  const controller = new AbortController();
+  const response = await fetch(`${baseUrl}/api/agent/${SHOP_PUBLIC_ID}/events`, {
+    headers: { authorization: `Bearer ${TOKEN}`, accept: 'text/event-stream' },
+    signal: controller.signal,
+  });
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /text\/event-stream/);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let payload = '';
+  try {
+    while (!payload.includes('event: job')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      payload += decoder.decode(value, { stream: true });
+    }
+    assert.match(payload, /event: job/);
+    assert.match(payload, new RegExp(JOB_ID));
+  } finally {
+    controller.abort();
+    await reader.cancel().catch(() => {});
+  }
 });
