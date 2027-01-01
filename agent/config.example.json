@@ -5,7 +5,6 @@
   "agent_name": "Front counter PC",
   "printer_name": "Office Printer",
   "allow_glossy": false,
-  "poll_seconds": 8,
   "print_command": [
     "lp", "-d", "{printer}", "-n", "{copies}", "-P", "{page_range}",
     "-o", "media={paper_size}", "-o", "print-color-mode={color}",
