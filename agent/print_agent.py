@@ -318,18 +318,21 @@ def run():
                 time.sleep(3)
                 continue
 
-            result = request(config, base + "/jobs")
-            job = result.get("job")
-            if not job or not isinstance(job, dict):
-                logger.info("Wake-up received but no job was claimable; waiting again")
-                continue
+            # Drain the queue after one wake-up. Reconnecting after every job would
+            # repeat the Firestore listener's initial snapshot and add avoidable reads.
+            while True:
+                result = request(config, base + "/jobs")
+                job = result.get("job")
+                if not job or not isinstance(job, dict):
+                    logger.info("Queue drained; waiting for the next job event")
+                    break
 
-            job_id = job.get("job_id") or job.get("jobId") or job.get("id")
-            if not job_id:
-                logger.error("No job ID found in job object. Ignoring malformed response.")
-                continue
-            job["job_id"] = job_id
-            print_job(config, job)
+                job_id = job.get("job_id") or job.get("jobId") or job.get("id")
+                if not job_id:
+                    logger.error("No job ID found in job object. Stopping this drain due to malformed response.")
+                    break
+                job["job_id"] = job_id
+                print_job(config, job)
         except KeyboardInterrupt:
             logger.info("Agent stopped by operator")
             return
