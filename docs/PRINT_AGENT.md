@@ -1,6 +1,6 @@
 # Local print agent
 
-The agent runs on the shop's computer, uses only Python's standard library, and polls the shop's print queue. It downloads private documents only for a job already assigned to its shop token.
+The agent runs on the shop's computer, uses only Python's standard library, and waits for authenticated real-time queue events from the server. It only requests the queue when a new job event arrives. It downloads private documents only for a job already assigned to its shop token.
 
 ## Installation
 
@@ -23,7 +23,7 @@ The agent runs on the shop's computer, uses only Python's standard library, and 
 
 5. From `agent/`, start the worker with `python print_agent.py`. Run it under the shop's logged-in printer account. The worker logs to `print-agent.log` and stores its duplicate-protection journal in `agent-state.sqlite3`.
 
-The agent checks that the configured executable exists before starting. While a print command runs, it renews that job's server lease every 20 seconds; this prevents the 15-minute stale-lease sweep from assigning a long-running print to another agent.
+The agent checks that the configured executable exists before starting. While idle, it holds one authenticated Server-Sent Events connection; the server watches queued Firestore jobs and wakes the agent when work appears. The connection sends a lightweight keep-alive and updates the shop's online timestamp every 45 seconds. When woken, the agent drains the queue before waiting again. While a print command runs, it renews that job's server lease every 20 seconds; this prevents the 15-minute stale-lease sweep from assigning a long-running print to another agent. Keep the backend process running and ensure your hosting provider supports long-lived HTTP responses (SSE).
 
 `allow_glossy` defaults to `false`. Glossy orders are reported failed instead of being sent to a printer whose media selection has not been tested. For the SumatraPDF command above, leave it `false`: SumatraPDF does not expose a generic normal/glossy media option. Set it to `true` only with a different, tested printer command that contains `{paper_type}`.
 
