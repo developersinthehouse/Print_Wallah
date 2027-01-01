@@ -54,7 +54,6 @@ def read_config():
     config["print_command"] = command
     config["allow_glossy"] = allow_glossy
     config["server_url"] = config["server_url"].rstrip("/")
-    config["poll_seconds"] = max(3, min(120, int(config.get("poll_seconds", 8))))
     return config
 
 
