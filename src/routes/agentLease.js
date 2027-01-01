@@ -68,7 +68,6 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
         response.end();
       });
     }, 45000);
-    request.on('close', close);
     response.on('close', close);
 
     try {
