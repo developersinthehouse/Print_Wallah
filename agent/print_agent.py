@@ -340,3 +340,9 @@ def run():
             logger.error("Connection or job error: %s", error)
             time.sleep(5)
 
+if __name__ == "__main__":
+    try:
+        run()
+    except Exception as error:
+        print(f"Print agent cannot start: {error}", file=sys.stderr)
+        sys.exit(1)
