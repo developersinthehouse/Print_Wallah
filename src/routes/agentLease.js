@@ -72,6 +72,7 @@ function createAgentLeaseRouter({ db: suppliedDb } = {}) {
 
     try {
       await touchShop();
+      if (closed) return;
       const queuedJobs = db.collection(COLLECTIONS.printJobs)
         .where('shop_id', '==', shopDoc.id)
         .where('status', '==', 'queued');
