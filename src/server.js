@@ -52,7 +52,8 @@ async function main() {
     .then(({ ordersDeleted }) => { if (ordersDeleted) console.log(`Deleted print files for ${ordersDeleted} completed order(s)`); })
     .catch(error => console.error('Completed-order file cleanup failed:', error?.stack || error));
   cleanupCompletedFiles();
-  const retentionTimer = setInterval(cleanupCompletedFiles, 60 * 1000);
+  // Successful print completion already triggers immediate cleanup in the API route; this hourly pass is a retry for transient storage failures.
+  const retentionTimer = setInterval(cleanupCompletedFiles, 60 * 60 * 1000);
   retentionTimer.unref();
 
   const app = express();
