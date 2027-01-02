@@ -155,7 +155,7 @@ async function renderShopAdmin() {
     const hash = location.hash.slice(1); adminTab = SHOP_TABS.some(t => t[0] === hash) ? hash : 'overview'; adminOrders = data.recent || []; adminOrdersSignature = ordersSignature(adminOrders);
     app.innerHTML = shellHtml({ kind: 'shop', tabs: SHOP_TABS, title: 'Overview', side: { name: shop.name, sub: shop.city || '', portal: `/shop/${encodeURIComponent(shop.id)}`, links: `<a class="a-nav" href="/shop/${encodeURIComponent(shop.id)}" target="_blank" rel="noopener">${icon('external', 22)}<span>Portal</span></a>` } });
     document.querySelectorAll('[data-tab]').forEach(b => b.onclick = async () => { if (b.dataset.tab === adminTab) return; if (adminDirty && !(await confirmDialog({ title: 'Discard unsaved changes?', message: 'Your edits to shop settings have not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', tone: 'danger' }))) return; adminDirty = false; adminTab = b.dataset.tab; history.replaceState(null, '', `#${adminTab}`); renderAdminTab(); });
-    renderAdminTab(); clearInterval(adminTimer); adminTimer = setInterval(softRefreshAdmin, 5000);
+    renderAdminTab(); clearInterval(adminTimer); adminTimer = setInterval(softRefreshAdmin, 30000);
   } catch (e) { if (e.status === 401) { session = null; logoutButton.classList.add('hidden'); renderLogin('shop'); } else { setShellMode(false); app.innerHTML = errorPanel('Shop workspace unavailable', e.message); } }
 }
 function headTools() {
